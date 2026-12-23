@@ -29,6 +29,7 @@ def chart_session_generator(client):
                 "seriesLoaded": [],
                 "symbolLoaded": [],
                 "update": [],
+                "historyEnd": [],
                 "replayLoaded": [],
                 "replayPoint": [],
                 "replayResolution": [],
@@ -38,6 +39,9 @@ def chart_session_generator(client):
             }
             self._series_created = False
             self._current_series = 0
+            self._history_ended = False
+            self._data_completed = None
+            self._fetch_more_futures = []
 
             client["sessions"][self._chart_session_id] = {
                 "type": "chart",
@@ -68,6 +72,14 @@ def chart_session_generator(client):
         def infos(self):
             return self._infos
 
+        @property
+        def historyEnded(self):
+            return self._history_ended
+
+        @property
+        def dataCompleted(self):
+            return self._data_completed
+
         def _handle_event(self, event, *data):
             for cb in self._callbacks.get(event, []):
                 cb(*data)
@@ -85,6 +97,10 @@ def chart_session_generator(client):
                 print("CHART SESSION DATA", packet)
 
             data = packet.get("data", [])
+            if packet.get("type") == "series_completed":
+                self._on_series_completed(data)
+                return
+
             if isinstance(data[1] if len(data) > 1 else None, str):
                 listener = self._study_listeners.get(data[1])
                 if listener:
@@ -137,6 +153,36 @@ def chart_session_generator(client):
                 description = data[2] if len(data) > 2 else None
                 self._handle_error("Critical error:", name, description)
 
+        def _on_series_completed(self, data):
+            params = next((item for item in reversed(data) if isinstance(item, dict)), {})
+            completed = params.get("data_completed")
+            self._data_completed = completed
+            ended = completed == "limit"
+            if ended:
+                notify = not self._history_ended
+                self._history_ended = True
+                pending = self._fetch_more_futures
+                self._fetch_more_futures = []
+                for future in pending:
+                    if not future.done():
+                        future.set_result(True)
+                if notify:
+                    self._handle_event("historyEnd")
+                return
+            if self._fetch_more_futures:
+                future = self._fetch_more_futures.pop(0)
+                if not future.done():
+                    future.set_result(False)
+
+        def _reset_history_state(self):
+            self._history_ended = False
+            self._data_completed = None
+            pending = self._fetch_more_futures
+            self._fetch_more_futures = []
+            for future in pending:
+                if not future.done():
+                    future.set_result(False)
+
         def _on_replay_data(self, packet):
             if client.get("debug"):
                 print("REPLAY SESSION DATA", packet)
@@ -176,6 +222,7 @@ def chart_session_generator(client):
                 return
             calc_range = range if reference is None else ["bar_count", reference, range]
             self._periods = {}
+            self._reset_history_state()
             self._client["send"](
                 f"{'modify' if self._series_created else 'create'}_series",
                 [
@@ -258,7 +305,13 @@ def chart_session_generator(client):
             self._client["send"]("switch_timezone", [self._chart_session_id, timezone])
 
         def fetchMore(self, number=1):
+            future = Future()
+            if self._history_ended:
+                future.set_result(True)
+                return future
+            self._fetch_more_futures.append(future)
             self._client["send"]("request_more_data", [self._chart_session_id, "$prices", number])
+            return future
 
         def replayStep(self, number=1):
             future = Future()
@@ -298,6 +351,9 @@ def chart_session_generator(client):
 
         def onUpdate(self, cb):
             self._callbacks["update"].append(cb)
+
+        def onHistoryEnd(self, cb):
+            self._callbacks["historyEnd"].append(cb)
 
         def onReplayLoaded(self, cb):
             self._callbacks["replayLoaded"].append(cb)

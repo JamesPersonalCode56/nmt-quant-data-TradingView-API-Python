@@ -27,23 +27,18 @@ class Client:
             "event": [],
         }
 
-        server = client_options.get("server", "data")
-        ws_url = f"wss://{server}.tradingview.com/socket.io/websocket?type=chart"
+        self._ever_connected = False
+        self._fallback_attempted = False
+        self._ended = False
+        self._ws_lock = threading.RLock()
+        self._ws_url = None
+        self._ws_app = None
+        self._ws_thread = None
 
-        self._ws_app = websocket.WebSocketApp(
-            ws_url,
-            on_open=self._on_open,
-            on_message=self._on_message,
-            on_close=self._on_close,
-            on_error=self._on_error,
-        )
-
-        self._ws_thread = threading.Thread(
-            target=self._ws_app.run_forever,
-            kwargs={"origin": "https://www.tradingview.com"},
-            daemon=True,
-        )
-        self._ws_thread.start()
+        server = client_options.get("server")
+        if not server:
+            server = "prodata" if client_options.get("premium") else "data"
+        self._start_connection(server)
 
         if client_options.get("token"):
             try:
@@ -73,13 +68,49 @@ class Client:
             Chart=chart_session_generator(self._client_bridge),
         )
 
+    def _start_connection(self, server):
+        ws_url = f"wss://{server}.tradingview.com/socket.io/websocket?type=chart"
+        ws_app = websocket.WebSocketApp(
+            ws_url,
+            on_open=self._on_open,
+            on_message=self._on_message,
+            on_close=self._on_close,
+            on_error=self._on_error,
+        )
+        self._server = server
+        self._ws_url = ws_url
+        self._ws_app = ws_app
+        self._ws_thread = threading.Thread(
+            target=ws_app.run_forever,
+            kwargs={"origin": "https://www.tradingview.com"},
+            daemon=True,
+        )
+        self._ws_thread.start()
+
+    def _fallback_to_data(self):
+        with self._ws_lock:
+            if (
+                self._fallback_attempted
+                or self._ended
+                or self._server != "prodata"
+                or self._ever_connected
+            ):
+                return False
+            self._fallback_attempted = True
+            self._start_connection("data")
+            return True
+
     @property
     def isLogged(self):
         return self._logged
 
     @property
     def isOpen(self):
-        return bool(self._ws_app.sock and self._ws_app.sock.connected)
+        return bool(self._ws_app and self._ws_app.sock and self._ws_app.sock.connected)
+
+    @property
+    def server(self):
+        return self._server
 
     def _handle_event(self, event, *data):
         for cb in self._callbacks.get(event, []):
@@ -94,19 +125,43 @@ class Client:
             self._handle_event("error", *msgs)
 
     def _on_open(self, _ws):
-        self._connected = True
+        with self._ws_lock:
+            if _ws is not self._ws_app:
+                return
+            self._connected = True
+            self._ever_connected = True
         self._handle_event("connected")
         self.sendQueue()
 
     def _on_close(self, _ws, _status, _msg):
-        self._connected = False
-        self._logged = False
-        self._handle_event("disconnected")
+        with self._ws_lock:
+            if _ws is not self._ws_app:
+                return
+            self._connected = False
+            fallback = (
+                not self._fallback_attempted
+                and not self._ended
+                and self._server == "prodata"
+                and not self._ever_connected
+            )
+            if fallback:
+                self._fallback_attempted = True
+                self._start_connection("data")
+            else:
+                self._logged = False
+        if not fallback:
+            self._handle_event("disconnected")
 
     def _on_error(self, _ws, err):
+        with self._ws_lock:
+            if _ws is not self._ws_app:
+                return
+        self._fallback_to_data()
         self._handle_error("WebSocket error:", str(err))
 
     def _on_message(self, _ws, message):
+        if _ws is not self._ws_app:
+            return
         self._parse_packet(message)
 
     def _parse_packet(self, message):
@@ -172,6 +227,9 @@ class Client:
         self._callbacks["event"].append(cb)
 
     def end(self):
-        if self._ws_app.sock:
-            self._ws_app.close()
+        with self._ws_lock:
+            self._ended = True
+            ws_app = self._ws_app
+        if ws_app and ws_app.sock:
+            ws_app.close()
         return True
