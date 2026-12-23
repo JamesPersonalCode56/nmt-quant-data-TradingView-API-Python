@@ -24,8 +24,20 @@ All names follow the JS library style (camelCase).
   - return: `PineIndicator`
   - note: private indicators require session/signature
 
-- `loginUser(username, password, remember=True, UA="TWAPI/3.0")`
-  - return: user dict containing `session` and `signature`
+- `loginUser(username, password, remember=True, UA="TWAPI/3.0", timeout=15)`
+  - return: user dict containing `session`, `signature`, and `authToken`
+  - raises `TradingViewAuthError` on network, HTTP, rate-limit, or incomplete response
+
+- `load_credentials(env=None, env_file=None)`
+  - loads `TV_LOGIN`/`TV_PASSWORD` or `login`/`pass` entries from `TV_ENV_FILE`
+  - return: `TradingViewCredentials` with redacted `repr`
+
+- `prelogin(credentials=None, env=None, env_file=None, remember=True, UA="TWAPI/3.0", timeout=15)`
+  - loads credentials when omitted, logs in, and validates `session`, `signature`, and `authToken`
+  - return: user dict
+
+- `TradingViewAuthError`
+  - subclass of `ValueError`; fixed, secret-free auth/configuration errors
 
 - `getUser(session, signature="", location="https://www.tradingview.com/")`
   - return: user dict
@@ -52,9 +64,17 @@ Options:
 
 - `token`: sessionid cookie
 - `signature`: sessionid_sign cookie
+- `authToken`: pre-login auth token (skips `getUser`)
 - `server`: "data" | "prodata" | "widgetdata"
 - `location`: TradingView base URL
-- `DEBUG`: enable debug logging
+- `DEBUG`: enable secret-redacted debug logging
+
+Factories:
+
+- `Client.from_env(env_file=None, env=None, client_options=None, remember=True, UA="TWAPI/3.0", timeout=15)`
+  - loads credentials and pre-logs in before opening the WebSocket
+- `Client.from_credentials(credentials, client_options=None, remember=True, UA="TWAPI/3.0", timeout=15)`
+  - pre-logs in with a `TradingViewCredentials` object
 
 Properties:
 

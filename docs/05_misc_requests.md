@@ -27,9 +27,15 @@ print(ta["1D"]["All"])
 ## Login and user
 
 ```python
-user = TradingView.loginUser(username, password, False)
+creds = TradingView.load_credentials()  # TV_LOGIN/TV_PASSWORD or TV_ENV_FILE
+user = TradingView.prelogin(creds)
 info = TradingView.getUser(user["session"], user["signature"])
 ```
+
+`loginUser(username, password, remember=True)` form-encodes credentials and
+returns `session`, `signature`, and `authToken`. Login/network/rate-limit
+failures raise `TradingViewAuthError` with fixed messages; credential values
+are never included in exception or log output.
 
 ## Private indicators
 

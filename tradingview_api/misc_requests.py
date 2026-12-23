@@ -3,6 +3,13 @@ import re
 
 import requests
 
+from .auth import (
+    AUTH_CREDENTIALS_MISSING,
+    AUTH_LOGIN_FAILED,
+    AUTH_LOGIN_INCOMPLETE,
+    AUTH_LOGIN_RATE_LIMITED,
+    TradingViewAuthError,
+)
 from .classes.pine_indicator import PineIndicator
 from .utils import gen_auth_cookies
 
@@ -239,38 +246,68 @@ def getIndicator(indicator_id, version="last", session="", signature=""):
     )
 
 
-def loginUser(username, password, remember=True, UA="TWAPI/3.0"):
-    response = requests.post(
-        "https://www.tradingview.com/accounts/signin/",
-        data=f"username={username}&password={password}{'&remember=on' if remember else ''}",
-        headers={
-            "referer": "https://www.tradingview.com",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "User-agent": f"{UA} ({platform.version()}; {platform.system().lower()}; {platform.machine()})",
-        },
-    )
-    data = response.json()
-    if data.get("error"):
-        raise ValueError(data.get("error"))
+def loginUser(username, password, remember=True, UA="TWAPI/3.0", timeout=15):
+    if not isinstance(username, str) or not username or not isinstance(password, str) or not password:
+        raise TradingViewAuthError(AUTH_CREDENTIALS_MISSING)
 
-    session = response.cookies.get("sessionid")
-    signature = response.cookies.get("sessionid_sign")
+    payload = {"username": username, "password": password}
+    if remember:
+        payload["remember"] = "on"
+
+    try:
+        response = requests.post(
+            "https://www.tradingview.com/accounts/signin/",
+            data=payload,
+            headers={
+                "referer": "https://www.tradingview.com",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-agent": f"{UA} ({platform.version()}; {platform.system().lower()}; {platform.machine()})",
+            },
+            timeout=timeout,
+        )
+    except requests.RequestException:
+        raise TradingViewAuthError(AUTH_LOGIN_FAILED) from None
+
+    status = getattr(response, "status_code", 200)
+    try:
+        data = response.json()
+    except ValueError:
+        if status == 429:
+            raise TradingViewAuthError(AUTH_LOGIN_RATE_LIMITED) from None
+        raise TradingViewAuthError(AUTH_LOGIN_FAILED) from None
+
+    if not isinstance(data, dict):
+        raise TradingViewAuthError(AUTH_LOGIN_FAILED)
+
+    error = data.get("error")
+    if status == 429 or error == "rate_limit":
+        raise TradingViewAuthError(AUTH_LOGIN_RATE_LIMITED)
+    if status >= 400 or error:
+        raise TradingViewAuthError(AUTH_LOGIN_FAILED)
+
+    cookies = getattr(response, "cookies", None) or {}
+    session = cookies.get("sessionid")
+    signature = cookies.get("sessionid_sign")
+    user = data.get("user") if isinstance(data.get("user"), dict) else {}
+    auth_token = user.get("auth_token")
+    if not session or not signature or not auth_token:
+        raise TradingViewAuthError(AUTH_LOGIN_INCOMPLETE)
 
     return {
-        "id": data.get("user", {}).get("id"),
-        "username": data.get("user", {}).get("username"),
-        "firstName": data.get("user", {}).get("first_name"),
-        "lastName": data.get("user", {}).get("last_name"),
-        "reputation": data.get("user", {}).get("reputation"),
-        "following": data.get("user", {}).get("following"),
-        "followers": data.get("user", {}).get("followers"),
-        "notifications": data.get("user", {}).get("notification_count"),
+        "id": user.get("id"),
+        "username": user.get("username"),
+        "firstName": user.get("first_name"),
+        "lastName": user.get("last_name"),
+        "reputation": user.get("reputation"),
+        "following": user.get("following"),
+        "followers": user.get("followers"),
+        "notifications": user.get("notification_count"),
         "session": session,
         "signature": signature,
-        "sessionHash": data.get("user", {}).get("session_hash"),
-        "privateChannel": data.get("user", {}).get("private_channel"),
-        "authToken": data.get("user", {}).get("auth_token"),
-        "joinDate": _parse_datetime(data.get("user", {}).get("date_joined")),
+        "sessionHash": user.get("session_hash"),
+        "privateChannel": user.get("private_channel"),
+        "authToken": auth_token,
+        "joinDate": _parse_datetime(user.get("date_joined")),
     }
 
 

@@ -30,3 +30,20 @@ More details:
 
 - `docs/` for full documentation and API reference.
 - `examples/` for runnable samples (some require `SESSION`/`SIGNATURE`).
+
+## Authenticated client
+
+Set `TV_LOGIN` and `TV_PASSWORD`, or point `TV_ENV_FILE` at an env-style
+credential file containing `login` and `pass`:
+
+```bash
+export TV_ENV_FILE=/path/to/.env.tradingview
+```
+
+```python
+import tradingview_api as TradingView
+
+client = TradingView.Client.from_env()
+```
+
+See `docs/11_session_signature.md` for safe credential handling.
