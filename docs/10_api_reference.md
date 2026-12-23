@@ -52,14 +52,19 @@ Options:
 
 - `token`: sessionid cookie
 - `signature`: sessionid_sign cookie
-- `server`: "data" | "prodata" | "widgetdata"
+- `server`: "data" (default) | "prodata" | "widgetdata"
+- `premium`: boolean convenience option, selects "prodata" when `server` is not set
 - `location`: TradingView base URL
 - `DEBUG`: enable debug logging
+
+Paid plans get deeper history on `prodata`. If the `prodata` connection fails,
+the client falls back to `data`.
 
 Properties:
 
 - `isLogged`
 - `isOpen`
+- `server`: current server ("data" or "prodata")
 
 Methods:
 
@@ -86,6 +91,8 @@ Properties:
 
 - `infos`: symbol metadata
 - `periods`: list of candles (latest first)
+- `historyEnded`: `True` after `series_completed` reports `data_completed == "limit"`
+- `dataCompleted`: last `data_completed` value from `series_completed`
 - `Study`: constructor for studies
 
 Methods:
@@ -95,7 +102,7 @@ Methods:
 
 - `setSeries(timeframe="240", range=100, reference=None)`
 - `setTimezone(timezone)`
-- `fetchMore(number=1)`
+- `fetchMore(number=1)` -> Future resolving to `True` when `data_completed == "limit"`, else `False`
 - `replayStep(number=1)` -> Future
 - `replayStart(interval=1000)` -> Future
 - `replayStop()` -> Future
@@ -105,6 +112,7 @@ Events:
 
 - `onSymbolLoaded(cb)`
 - `onUpdate(cb)`
+- `onHistoryEnd(cb)`: called once when `data_completed == "limit"` arrives
 - `onReplayLoaded(cb)`
 - `onReplayPoint(cb)`
 - `onReplayResolution(cb)`

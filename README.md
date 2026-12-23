@@ -26,6 +26,40 @@ def on_loaded():
 chart.onSymbolLoaded(on_loaded)
 ```
 
+### Paid-plan history (`prodata`)
+
+By default the client connects to `wss://data.tradingview.com`. For a paid plan,
+pass `"premium": True` to connect to `wss://prodata.tradingview.com` (or set
+`"server": "prodata"` explicitly):
+
+```python
+client = TradingView.Client({
+    "token": session_id,
+    "signature": signature,
+    "premium": True,
+})
+```
+
+If the `prodata` connection fails, the client falls back to `data`. The
+`server` option remains available (`"data"` is the default).
+
+`chart.fetchMore(number)` returns a `Future` that resolves to `True` when the
+server reports the end of history (`series_completed` with
+`data_completed == "limit"`), and to `False` otherwise. You can also pass an
+`onHistoryEnd` callback or check `chart.historyEnded`:
+
+```python
+import threading
+
+chart.setMarket("BINANCE:BTCUSDT", {"timeframe": "60", "range": 5000})
+history_ended = threading.Event()
+chart.onHistoryEnd(history_ended.set)
+
+while not chart.historyEnded:
+    if chart.fetchMore(5000).result(timeout=30):
+        break
+```
+
 More details:
 
 - `docs/` for full documentation and API reference.

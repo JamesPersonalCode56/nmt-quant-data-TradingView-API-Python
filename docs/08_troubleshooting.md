@@ -18,6 +18,13 @@
 - Check network access (firewalls or blocked endpoints).
 - For intraday data, you may need auth.
 
+### Paid plan returns only shallow history
+- Connect to `prodata` with `TradingView.Client({"premium": True, ...})` and a
+  valid paid-plan `token`/`signature`. If `prodata` cannot connect, the client
+  falls back to `data`.
+- Stop paging when `fetchMore()` resolves `True`, `onHistoryEnd` fires, or
+  `chart.historyEnded` becomes `True`.
+
 ## Stability tips
 
 - Reuse a single Client instance per process.

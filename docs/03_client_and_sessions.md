@@ -19,6 +19,26 @@ client = TradingView.Client({
 })
 ```
 
+### Server selection
+
+The client connects to `wss://{server}.tradingview.com/socket.io/websocket?type=chart`.
+
+- `server`: `"data"` (default) or `"prodata"`. `"widgetdata"` is also accepted.
+- `premium`: convenience flag (`True`) that selects `"prodata"` when `server`
+  is not provided.
+
+```python
+client = TradingView.Client({
+    "token": session_id,
+    "signature": signature,
+    "premium": True,
+})
+```
+
+Paid plans can receive deeper history from `prodata`. If the `prodata`
+connection fails, the client falls back to `data`. `client.server` reports the
+server currently selected.
+
 ### Client events
 
 - `onConnected(cb)`
@@ -42,6 +62,7 @@ chart.setMarket("BINANCE:BTCEUR", {"timeframe": "D"})
 
 - `onSymbolLoaded(cb)`
 - `onUpdate(cb)`
+- `onHistoryEnd(cb)` - called when `series_completed` reports `data_completed == "limit"`
 - `onReplayLoaded(cb)`
 - `onReplayPoint(cb)`
 - `onReplayResolution(cb)`
@@ -53,13 +74,17 @@ chart.setMarket("BINANCE:BTCEUR", {"timeframe": "D"})
 
 - `chart.infos`: symbol metadata
 - `chart.periods`: list of candles (sorted by time desc)
+- `chart.historyEnded`: `True` once `data_completed == "limit"` is reported
+- `chart.dataCompleted`: last `data_completed` value from `series_completed`
 
 ### Chart controls
 
 - `setMarket(symbol, options)`
 - `setSeries(timeframe, range=100, reference=None)`
 - `setTimezone(tz)`
-- `fetchMore(number)`
+- `fetchMore(number=1)` -> `Future` resolving to `True` at end of history
+  (`data_completed == "limit"`) or `False` otherwise. Once history has ended,
+  further `fetchMore` calls resolve to `True` without requesting more data.
 - `delete()`
 
 ### Replay mode

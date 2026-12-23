@@ -9,6 +9,17 @@ TradingView uses a custom framing format:
 
 Parsing and formatting is in `tradingview_api/protocol.py`.
 
+## History completion and `prodata`
+
+- `prodata` (`wss://prodata.tradingview.com`) exposes deeper history for paid
+  plans; the default remains `data` (`wss://data.tradingview.com`).
+- When a `prodata` connection cannot be established, the client retries on
+  `data`.
+- At the end of available history the server sends `series_completed` with
+  `{"data_completed": "limit"}` in the last parameter. `ChartSession` exposes
+  this through `historyEnded`, `dataCompleted`, `onHistoryEnd`, and the
+  `Future` returned by `fetchMore()`.
+
 ## JSON payloads
 
 Some requests require compact JSON (no spaces). The code uses

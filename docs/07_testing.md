@@ -16,7 +16,9 @@ TRADINGVIEW_SKIP_NETWORK=1 pytest
 
 Notes:
 
-- Many tests require TradingView endpoints and can be flaky.
+- `tests/test_prodata_history.py` uses a local fake WebSocket server and does
+  not require network access.
+- Many other tests require TradingView endpoints and can be flaky.
 - Authenticated tests require `SESSION` and `SIGNATURE`.
 - If you see intermittent failures, retry the test or increase timeouts.
 
