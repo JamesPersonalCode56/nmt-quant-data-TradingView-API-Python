@@ -6,6 +6,13 @@
 - Your SESSION/SIGNATURE are invalid or expired.
 - Re-login on TradingView and update env vars.
 
+### "TradingView login failed" / "TradingView login failed: rate limit"
+- `loginUser`, `prelogin`, and `Client.from_env()` fail closed with fixed
+  messages for network errors, rejected logins, rate limits, and incomplete
+  responses. Wait before retrying rate-limited logins.
+- "Missing TradingView credentials" / "Invalid TradingView credential file":
+  check `TV_LOGIN`/`TV_PASSWORD` or the `login`/`pass` entries in `TV_ENV_FILE`.
+
 ### "Critical error: invalid parameters"
 - Usually caused by invalid timeframe or missing range.
 - Use valid timeframes: "1", "5", "15", "60", "240", "D", "W", "M".

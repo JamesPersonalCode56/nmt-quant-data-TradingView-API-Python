@@ -4,6 +4,13 @@ from types import SimpleNamespace
 import websocket
 
 from . import misc_requests
+from .auth import (
+    AUTH_INVALID_SESSION,
+    AUTH_LOGIN_INCOMPLETE,
+    TradingViewAuthError,
+    load_credentials,
+    prelogin,
+)
 from .protocol import parse_ws_packet, format_ws_packet
 from .chart.session import chart_session_generator
 from .quote.session import quote_session_generator
@@ -17,6 +24,15 @@ class Client:
         self._connected = False
         self._sessions = {}
         self._send_queue = []
+        self._secrets = [
+            value
+            for value in (
+                client_options.get("token"),
+                client_options.get("signature"),
+                client_options.get("authToken"),
+            )
+            if isinstance(value, str) and value
+        ]
         self._callbacks = {
             "connected": [],
             "disconnected": [],
@@ -38,24 +54,27 @@ class Client:
         server = client_options.get("server")
         if not server:
             server = "prodata" if client_options.get("premium") else "data"
-        self._start_connection(server)
 
-        if client_options.get("token"):
+        auth_token = client_options.get("authToken")
+        if auth_token:
+            self._queue_auth_token(auth_token)
+        elif client_options.get("token"):
             try:
                 user = misc_requests.getUser(
                     client_options.get("token"),
                     client_options.get("signature", ""),
                     client_options.get("location", "https://tradingview.com"),
                 )
-                self._send_queue.insert(0, format_ws_packet({"m": "set_auth_token", "p": [user.get("authToken")]}))
-                self._logged = True
-                self.sendQueue()
-            except Exception as exc:
-                self._handle_error("Credentials error:", str(exc))
+                auth_token = user.get("authToken") if isinstance(user, dict) else None
+                if not isinstance(auth_token, str) or not auth_token:
+                    raise TradingViewAuthError(AUTH_LOGIN_INCOMPLETE)
+                self._queue_auth_token(auth_token)
+            except Exception:
+                self._handle_error("Credentials error:", AUTH_INVALID_SESSION)
         else:
-            self._send_queue.insert(0, format_ws_packet({"m": "set_auth_token", "p": ["unauthorized_user_token"]}))
-            self._logged = True
-            self.sendQueue()
+            self._queue_auth_token("unauthorized_user_token")
+
+        self._start_connection(server)
 
         self._client_bridge = {
             "sessions": self._sessions,
@@ -100,6 +119,54 @@ class Client:
             self._start_connection("data")
             return True
 
+    @classmethod
+    def from_credentials(
+        cls,
+        credentials,
+        client_options=None,
+        remember=True,
+        UA="TWAPI/3.0",
+        timeout=15,
+    ):
+        auth = prelogin(credentials, remember=remember, UA=UA, timeout=timeout)
+        options = dict(client_options or {})
+        options["token"] = auth["session"]
+        options["signature"] = auth["signature"]
+        options["authToken"] = auth["authToken"]
+        return cls(options)
+
+    @classmethod
+    def from_env(
+        cls,
+        env_file=None,
+        env=None,
+        client_options=None,
+        remember=True,
+        UA="TWAPI/3.0",
+        timeout=15,
+    ):
+        credentials = load_credentials(env=env, env_file=env_file)
+        return cls.from_credentials(
+            credentials,
+            client_options=client_options,
+            remember=remember,
+            UA=UA,
+            timeout=timeout,
+        )
+
+    def _queue_auth_token(self, auth_token):
+        if isinstance(auth_token, str) and auth_token and auth_token != "unauthorized_user_token":
+            self._secrets.append(auth_token)
+        self._send_queue.insert(0, format_ws_packet({"m": "set_auth_token", "p": [auth_token]}))
+        self._logged = True
+        self.sendQueue()
+
+    def _redact(self, text):
+        text = str(text)
+        for secret in self._secrets:
+            text = text.replace(secret, "***")
+        return text
+
     @property
     def isLogged(self):
         return self._logged
@@ -119,6 +186,7 @@ class Client:
             cb(event, *data)
 
     def _handle_error(self, *msgs):
+        msgs = tuple(self._redact(msg) for msg in msgs)
         if not self._callbacks.get("error"):
             print(*msgs)
         else:
@@ -157,7 +225,7 @@ class Client:
             if _ws is not self._ws_app:
                 return
         self._fallback_to_data()
-        self._handle_error("WebSocket error:", str(err))
+        self._handle_error("WebSocket error:", self._redact(err))
 
     def _on_message(self, _ws, message):
         if _ws is not self._ws_app:
@@ -169,7 +237,7 @@ class Client:
             return
         for packet in parse_ws_packet(message):
             if self._debug:
-                print("CLIENT PACKET", packet)
+                print("CLIENT PACKET", self._redact(packet))
             if isinstance(packet, (int, float)):
                 self._ws_app.send(format_ws_packet(f"~h~{packet}"))
                 self._handle_event("ping", packet)
@@ -203,7 +271,7 @@ class Client:
             packet = self._send_queue.pop(0)
             self._ws_app.send(packet)
             if self._debug:
-                print(">", packet)
+                print(">", self._redact(packet))
 
     def onConnected(self, cb):
         self._callbacks["connected"].append(cb)

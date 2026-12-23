@@ -39,6 +39,32 @@ Paid plans can receive deeper history from `prodata`. If the `prodata`
 connection fails, the client falls back to `data`. `client.server` reports the
 server currently selected.
 
+### Pre-login from env or secret file
+
+Bootstrap an authenticated session without hardcoding credentials:
+
+```python
+import tradingview_api as TradingView
+
+client = TradingView.Client.from_env()
+```
+
+`from_env()` reads `TV_LOGIN`/`TV_PASSWORD`, or `TV_ENV_FILE` when set. You can
+also pass an explicit file path or pre-loaded credentials:
+
+```python
+creds = TradingView.load_credentials(env_file="/path/to/.env.tradingview")
+client = TradingView.Client.from_credentials(creds)
+
+# Equivalent explicit-file form:
+client = TradingView.Client.from_env(env_file="/path/to/.env.tradingview")
+```
+
+The login helper maps the TradingView response to `session`, `signature`, and
+`authToken`. Credentials, tokens, and debug output are redacted. Missing or
+invalid configuration raises `TradingViewAuthError` before any WebSocket is
+opened.
+
 ### Client events
 
 - `onConnected(cb)`

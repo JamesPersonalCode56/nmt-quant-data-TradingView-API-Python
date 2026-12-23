@@ -30,5 +30,14 @@ Some features need authentication:
 - `SESSION` : sessionid cookie value
 - `SIGNATURE` : sessionid_sign cookie value
 
-You can obtain these from TradingView web login.
+Pre-login credentials can also be loaded from:
+
+- `TV_LOGIN` and `TV_PASSWORD` environment variables, or
+- `TV_ENV_FILE` pointing to an env-style file with `login` and `pass` entries
+  (quoted values are accepted)
+
+`TV_ENV_FILE` takes precedence when set. Configuration errors and login
+failures raise a fixed `TradingViewAuthError` without exposing credential values.
+
+You can obtain sessions from TradingView web login or via `prelogin()`.
 

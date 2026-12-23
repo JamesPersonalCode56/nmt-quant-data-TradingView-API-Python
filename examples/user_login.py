@@ -10,8 +10,7 @@ password = sys.argv[2]
 
 try:
     user = TradingView.loginUser(username, password, False)
-    print("User:", user)
-    print("Session:", user.get("session"))
-    print("Signature:", user.get("signature"))
-except Exception as exc:
+    print("User:", user.get("username"))
+    print("Session/signature/auth token acquired")
+except TradingView.TradingViewAuthError as exc:
     print("Login error:", exc)
